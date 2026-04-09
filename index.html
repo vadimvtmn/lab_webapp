@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Лабораторна робота 3</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 20px; background-color: #f4f7f6; }
+        .container { max-width: 800px; margin: auto; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        h1, h2 { color: #333; }
+        input[type="text"], input[type="password"], textarea, select {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            width: 100%; padding: 10px; margin-bottom: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px;
+        }
+        button { background-color: #007bff; color: white; padding: 10px 15px; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; }
+        button:hover { background-color: #0056b3; }
+        #result { margin-top: 20px; padding: 15px; background: #e9ecef; border-radius: 4px; word-wrap: break-word; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+
+        <div id="logout-block" class="hidden">
+            <button id="btn-logout" style="float: right;">Вийти</button>
+        </div>
+
+        <h1>Операції з матрицями</h1>
+
+        <div id="auth-block">
+            <h2>Авторизація</h2>
+            <input type="text" id="username" placeholder="Логін">
+            <input type="password" id="password" placeholder="Пароль">
+            <button id="btn-register">Зареєструватися</button>
+            <button id="btn-login">Увійти</button>
+        </div>
+
+        <div id="ops-block" class="hidden">
+            <h2>Операції</h2>
+
+            <select id="operation-select" style="width: 100%; padding: 10px; margin-bottom: 10px;">
+                <option value="">-- Виберіть операцію --</option>
+                <option value="transpose">Транспонування</option>
+                <option value="determinant">Детермінант</option>
+                <option value="add">Додавання (A + B)</option>
+                <option value="multiply">Множення (A * B)</option>
+                <option value="multiply_by_num">Множення на число (A * n)</option>
+            </select>
+
+            <div id="input-matrix-a" class="hidden">
+                <textarea id="matrix-a" rows="5" placeholder="Введіть матрицю A"></textarea>
+            </div>
+            <div id="input-matrix-b" class="hidden">
+                <textarea id="matrix-b" rows="5" placeholder="Введіть матрицю B"></textarea>
+            </div>
+            <div id="input-scalar" class="hidden">
+                <input type="text" id="scalar" placeholder="Введіть число n">
+            </div>
+
+            <button id="btn-calculate" style="width: 100%;">Розрахувати</button>
+        </div>
+
+        <h2>Результат</h2>
+        <pre id="result">Результат дії...</pre>
+    </div>
+
+    <script>
+        // Глобальна змінна для зберігання токена
+        let authToken = null;
+
+        // Перевірка чи є в нас збережений токен локально
+        const savedToken = localStorage.getItem('authToken');
+        if (savedToken) {
+            authToken = savedToken;
+            document.addEventListener('DOMContentLoaded', () => {
+                document.getElementById('auth-block').classList.add('hidden');
+                document.getElementById('ops-block').classList.remove('hidden');
+                document.getElementById('logout-block').classList.remove('hidden');
+            });
+        }
+
+        // Отримуємо доступ до всіх елементів на сторінці
+        const authBlock = document.getElementById('auth-block');
+        const opsBlock = document.getElementById('ops-block');
+        const resultDiv = document.getElementById('result');
+        const logoutBlock = document.getElementById('logout-block');
+
+        // Отримуємо доступ до контейнерів полів вводу
+        const inputMatrixA = document.getElementById('input-matrix-a');
+        const inputMatrixB = document.getElementById('input-matrix-b');
+        const inputScalar = document.getElementById('input-scalar');
+
+        // Отримуємо доступ до елементів операцій
+        const opSelect = document.getElementById('operation-select');
+        const btnCalculate = document.getElementById('btn-calculate');
+
+
+        // --- ЛОГІКА АВТОРИЗАЦІЇ ---
+        document.getElementById('btn-register').addEventListener('click', async () => {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+
+            const response = await apiRequest('/register', { username, password });
+
+            // Відображаємо результат
+            resultDiv.textContent = JSON.stringify(response, null, 2);
+        });
+
+
+        document.getElementById('btn-login').addEventListener('click', async () => {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+
+            const response = await apiRequest('/login', { username, password });
+
+            if (response.token) {
+                // збергіаємо токен
+                authToken = response.token;
+                // збергіаємо токен в локальній памяті, щоб авторизація не злітала при перезавантаженні сторінки
+                localStorage.setItem('authToken', response.token);
+                resultDiv.textContent = `Успішний вхід!`;
+                // Показуємо блок з операціями, ховаємо авторизацію
+                authBlock.classList.add('hidden');
+                opsBlock.classList.remove('hidden');
+                logoutBlock.classList.remove('hidden');
+            } else {
+                resultDiv.textContent = JSON.stringify(response, null, 2);
+            }
+        });
+
+
+        document.getElementById('btn-logout').addEventListener('click', async () => {
+            forceLogout()
+            resultDiv.textContent = "Ви успішно завершили сесію"
+        });
+
+
+        // --- ЛОГІКА ОПЕРАЦІЙ ---
+        opSelect.addEventListener('change', async () => {
+            const selectedOp = opSelect.value;
+
+            // Ховаємо всі поля
+            inputMatrixA.classList.add('hidden');
+            inputMatrixB.classList.add('hidden');
+            inputScalar.classList.add('hidden');
+
+            // Показуємо потрібні
+            if (selectedOp === 'transpose' || selectedOp === 'determinant') {
+                inputMatrixA.classList.remove('hidden');
+            } else if (selectedOp === 'add' || selectedOp === 'multiply') {
+                inputMatrixA.classList.remove('hidden');
+                inputMatrixB.classList.remove('hidden');
+            } else if (selectedOp === 'multiply_by_num') {
+                inputMatrixA.classList.remove('hidden');
+                inputScalar.classList.remove('hidden');
+            }
+
+        });
+
+        btnCalculate.addEventListener('click', async () => {
+            const operation = opSelect.value
+            if (!operation) {
+                resultDiv.textContent = "Будь ласка, оберіть операцію.";
+                return;
+            }
+
+            let endpoint = `/${operation}`;
+            let body = {}
+
+            try {
+                // Збираємо дані з полів вводу в залежності від операції
+                if (operation === 'transpose' || operation === 'determinant') {
+                    body.matrix = JSON.parse(document.getElementById('matrix-a').value);
+                } else if (operation === 'add' || operation === 'multiply') {
+                    body.matrix_a = JSON.parse(document.getElementById('matrix-a').value);
+                    body.matrix_b = JSON.parse(document.getElementById('matrix-b').value);
+                } else if (operation === 'multiply_by_num') {
+                    body.matrix = JSON.parse(document.getElementById('matrix-a').value);
+                    body.scalar = parseFloat(document.getElementById('scalar').value);
+                }
+
+                // Відправляємо запит
+                const response = await apiRequest(endpoint, body);
+                // Виводимо результат
+                resultDiv.textContent = JSON.stringify(response, null, 2);
+
+            } catch (e) {
+                resultDiv.textContent = "Помилка формату даних: " + e.message;
+            }
+
+        });
+
+        function forceLogout() {
+            authToken=null
+            localStorage.removeItem('authToken');
+
+            authBlock.classList.remove('hidden');
+            opsBlock.classList.add('hidden');
+            logoutBlock.classList.add('hidden');
+        }
+
+
+        // --- ФУНКЦІЯ ДЛЯ ЗАПИТІВ ---
+        async function apiRequest(endpoint, bodyData) {
+            const headers = {
+                'Content-Type': 'application/json'
+            };
+
+            // додаємо токен
+            if (authToken) {
+                headers['Authorization'] = authToken;
+            }
+
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'POST', // Всі запити - POST (окрім /)
+                    headers: headers,
+                    body: JSON.stringify(bodyData)
+                });
+
+                if (!response.ok) {
+                    if (response.status === 401) {
+                        forceLogout()
+                    }
+                }
+
+                // Автоматично читаємо відповідь як JSON
+                return await response.json();
+            } catch (error) {
+                console.error("Помилка fetch:", error);
+                return { "error": "Помилка мережі або сервер недоступний" };
+            }
+        }
+    </script>
+
+</body>
+</html>
